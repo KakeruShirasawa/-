@@ -1,0 +1,7 @@
+{
+  "name": "Copy of BFCイベントアプリ",
+  "description": "イベント短期単発アルバイトの一元管理アプリ。AIを活用したシフト自動生成、プロフィール情報の自動検証、出退勤や給与明細の管理までフルサポートします。",
+  "requestFramePermissions": [
+    "geolocation"
+  ]
+}
