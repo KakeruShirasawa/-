@@ -1,85 +1,93 @@
 import { User, Role, EventData, Booth, AttendanceRecord, UrgentRecruit, AbsenceReport } from './types';
 
-export const DUMMY_STAFF: User[] = [
+// システム初期の特権管理者(アドミニストレータ)
+export const INITIAL_ADMIN: User = {
+  id: 'a1',
+  code: 'ADMIN001',
+  role: Role.ADMIN,
+  adminType: 'ALL',
+  isSuperAdmin: true,
+  name: '白澤',
+  nameKana: 'シラサワ',
+  experience: [],
+  hourlyRate: 0,
+  leaderAllowance: 0,
+  email: 'kshirasawa@bf-c.co.jp',
+  password: 'BFC0778bfc0778',
+  isApproved: true,
+  isProfileComplete: true,
+};
+
+// 管理者テスト用（メールアドレスを変更して退避）
+export const TEST_ADMIN: User = {
+  id: 'a_test_1',
+  code: 'ADM_TEST',
+  role: Role.ADMIN,
+  adminType: 'ALL',
+  isSuperAdmin: true,
+  name: '白沢 翔(管理者)',
+  nameKana: 'シラサワ カケル',
+  experience: [],
+  hourlyRate: 0,
+  leaderAllowance: 0,
+  email: 'admin_23kakeru@gmail.com',
+  password: 'Ys89602896',
+  isApproved: true,
+  isProfileComplete: true,
+};
+
+// 既に登録されているスタッフ（テスト用スタッフも含む）
+export const PRE_REGISTERED_STAFF: User[] = [
   {
-    id: 's1',
-    code: 'EMP001',
+    id: 's_pre1',
+    code: 'BFC0001',
     role: Role.STAFF,
     department: 'OPERATION',
-    isLeader: true,
-    name: '山田 太郎',
-    nameKana: 'ヤマダ タロウ',
-    nearestStations: ['渋谷駅', '新宿駅'],
-    bankName: '三井住友銀行',
-    branchName: '渋谷支店',
-    branchCode: '012',
-    accountType: '普通',
-    accountNumber: '1234567',
-    experience: ['レジ', '搬入搬出', 'ディレクター・リーダー経験'],
-    hourlyRate: 1200,
-    leaderAllowance: 1000,
-    isProfileComplete: true,
-    hasAgreedToTerms: false, // 動作確認のために未同意にしておく
-  },
-  {
-    id: 's2',
-    code: 'EMP002',
-    role: Role.STAFF,
-    department: 'FOOD_ABE',
-    isLeader: false,
-    name: '鈴木 花子',
-    nameKana: 'スズキ ハナコ',
-    nearestStations: ['池袋駅'],
-    bankName: '三菱UFJ銀行',
-    branchName: '新宿支店',
-    branchCode: '034',
-    accountType: '普通',
-    accountNumber: '7654321',
-    experience: ['受付', '誘導', 'レジ'],
-    hourlyRate: 1300,
-    leaderAllowance: 0,
-    isProfileComplete: true,
+    name: '既存 太郎 (デモ)',
+    nameKana: 'キゾン タロウ',
+    email: 'demo1@example.com',
+    phone: '090-1111-2222',
+    password: '2222',
+    forcePasswordChange: true,
+    isApproved: true,
     hasAgreedToTerms: true,
-  },
-  {
-    id: 's3',
-    code: 'EMP003',
-    role: Role.STAFF,
-    department: 'OPERATION',
-    isLeader: false,
-    name: '佐藤 次郎',
-    nameKana: 'サトウ ジロウ',
-    nearestStations: [],
-    experience: [],
+    isProfileComplete: true,
+    experience: ['イベントスタッフ'],
     hourlyRate: 1100,
     leaderAllowance: 0,
-    isProfileComplete: false,
-    hasAgreedToTerms: false,
   },
   {
-    id: 's4',
-    code: 'EMP004',
+    id: 's_test_staff',
+    code: 'BFC_TEST',
     role: Role.STAFF,
     department: 'OPERATION',
-    isLeader: false,
-    name: '田中 三郎',
-    nameKana: 'タナカ サブロウ',
-    nearestStations: ['横浜駅'],
-    experience: ['搬入・搬出'],
-    hourlyRate: 1150,
-    leaderAllowance: 0,
-    isProfileComplete: true,
+    name: '白沢 翔(アルバイト）',
+    nameKana: 'シラサワ カケル',
+    email: '23kakeru@gmail.com', // 指定のメールアドレス
+    phone: '090-9999-9999',
+    password: 'Ys89602896',      // 指定のパスワード
+    forcePasswordChange: false,
+    isApproved: true,
     hasAgreedToTerms: true,
+    isProfileComplete: true,
+    experience: ['イベントディレクター/リーダー業務'],
+    hourlyRate: 1500,
+    leaderAllowance: 0,
+    isLeader: false,
   }
 ];
 
+export const DUMMY_STAFF: User[] = [];
+
 export const EXPERIENCE_OPTIONS = [
-  'イベントスタッフ(一般)',
-  'レジ業務',
-  '受付・インフォメーション',
-  '誘導・警備',
-  '搬入・搬出',
-  'ディレクター・リーダー経験'
+  'イベントスタッフ',
+  'イベントディレクター/リーダー業務',
+  '販売',
+  '飲食店・調理',
+  'レジ業務（iPad）',
+  'レジ業務（その他）',
+  '受付',
+  '搬入・撤去'
 ];
 
 export const BANK_OPTIONS = [
@@ -110,160 +118,57 @@ export const FOOD_TEMPLATE: Partial<Booth>[] = [
   { category: '飲食', name: 'フードブースB', experienceRequired: true },
 ];
 
+const todayStr = new Date().toISOString().split('T')[0];
+const tomorrow = new Date();
+tomorrow.setDate(tomorrow.getDate() + 1);
+const tomorrowStr = tomorrow.toISOString().split('T')[0];
+
 export const INITIAL_EVENTS: EventData[] = [
   {
-    id: 'ev1',
+    id: 'ev_demo_1',
     eventType: 'EVENT',
-    name: 'オクトーバーフェストお台場',
-    dates: ['2023-10-01', '2023-10-02', '2023-10-03'],
-    endDate: '2023-10-03',
-    setupDates: ['2023-09-30'],
-    teardownDates: ['2023-10-04'],
+    name: '【デモ】東京フェスティバル',
+    dates: [todayStr, tomorrowStr],
     baseTimes: [
-      { id: 'bt1', label: '早番', startTime: '10:00', endTime: '16:00' },
-      { id: 'bt2', label: '遅番', startTime: '15:00', endTime: '22:00' },
-      { id: 'bt3', label: '通し', startTime: '10:00', endTime: '22:00' },
-    ],
-    setupBaseTimes: [
-      { id: 'sbt1', label: '搬入作業', startTime: '09:00', endTime: '18:00' }
-    ],
-    teardownBaseTimes: [
-      { id: 'tbt1', label: '搬出作業', startTime: '08:00', endTime: '15:00' }
+      { id: 'bt_1', label: '通し', startTime: '09:00', endTime: '21:00' },
+      { id: 'bt_2', label: '早番', startTime: '09:00', endTime: '15:00' }
     ],
     booths: [
-      { id: 'b1', category: '運営', name: '当日券', experienceRequired: true },
-      { id: 'b2', category: '飲食', name: 'ビールテントA', experienceRequired: false },
+      { id: 'b_1', category: '運営', name: '受付', experienceRequired: false },
+      { id: 'b_2', category: '飲食', name: 'ドリンク', experienceRequired: false }
     ],
-    accessInfo: 'お台場シンボルプロムナード 台場駅方面',
-    eventUrl: 'https://www.oktober-fest.jp/',
-    manualText: 'ビールは泡が7:3になるように注いでください。身だしなみ規定を遵守すること。',
-    additionalManuals: [
-      { id: 'am1', title: '【追加】雨天時の対応について', content: '雨天時はテントのフラップを下げ、入口付近にマットを敷いてください。', date: '2023-10-01 08:00' }
-    ],
-    payday: '2023年11月15日',
-    // スケジュールのサンプル
+    accessInfo: '代々木公園 イベント広場\nJR原宿駅から徒歩5分',
     schedules: [
       {
-        date: '2023-10-01',
-        gatherTime: '09:30',
-        openTime: '11:00',
-        closeTime: '21:00',
-        stageEvents: [
-          { time: '12:00', title: 'オープニングセレモニー' },
-          { time: '15:00', title: 'ドイツ音楽バンド ライブ' },
-          { time: '19:00', title: '夜の部 DJタイム' }
-        ]
-      },
-      {
-        date: '2023-10-02',
-        gatherTime: '10:00',
-        openTime: '11:00',
-        closeTime: '21:00',
-        stageEvents: [
-          { time: '14:00', title: '大道芸パフォーマンス' },
-          { time: '18:00', title: 'ドイツ音楽バンド ライブ' }
-        ]
+        date: todayStr,
+        gatherTime: '08:30',
+        openTime: '10:00',
+        closeTime: '20:00',
+        stageEvents: []
       }
     ],
-    // チャットボットへの質問ログ（AIマニュアル改善用デモデータ）
-    chatLogs: [
-      "トイレはどこですか？",
-      "喫煙所の場所を聞かれました",
-      "ビールのサイズ違い（大や小）はありますか？",
-      "雨が降ってきましたが、傘をさして飲食してもいいですか？",
-      "再入場はできますか？",
-      "一番近い駅の出口はどこですか？",
-      "トイレの場所が知りたいです"
-    ]
-  },
-  {
-    id: 'ev2',
-    eventType: 'EVENT',
-    name: '屋台湾フェス',
-    dates: ['2023-11-15', '2023-11-16'],
-    endDate: '2023-11-16',
-    baseTimes: [
-      { id: 'bt1', label: '午前', startTime: '09:00', endTime: '14:00' },
-      { id: 'bt2', label: '午後', startTime: '13:00', endTime: '20:00' },
-    ],
-    booths: [
-      { id: 'b4', category: '飲食', name: '櫻井ブース(小籠包)', experienceRequired: true },
-      { id: 'b5', category: '飲食', name: '安部ブース(タピオカ)', experienceRequired: false },
-    ],
-    accessInfo: '△△広場 特設会場',
-    eventUrl: 'https://yataiwan-fes.jp/',
-    manualText: '火器の取り扱いに注意してください。',
-    payday: '2023年12月15日'
+    manualText: '【基本ルール】\n・挨拶は元気よく行いましょう。\n・貴重品は各自で管理してください。',
+    chatLogs: []
   }
 ];
 
 export const DUMMY_ATTENDANCES: AttendanceRecord[] = [
   {
-    id: 'att1',
-    staffId: 's1',
-    staffName: '山田 太郎',
-    staffKana: 'ヤマダ タロウ',
-    staffCode: 'EMP001',
-    eventId: 'ev1',
-    eventName: 'オクトーバーフェスト',
-    date: '2023-10-01',
-    scheduledStart: '10:00',
-    scheduledEnd: '16:00',
-    clockIn: '09:55',
-    clockOut: '16:05',
-    breakMinutes: 0,
-    status: 'APPROVED'
-  },
-  {
-    id: 'att2',
-    staffId: 's1',
-    staffName: '山田 太郎',
-    staffKana: 'ヤマダ タロウ',
-    staffCode: 'EMP001',
-    eventId: 'ev1',
-    eventName: 'オクトーバーフェスト',
-    date: '2023-10-02',
-    scheduledStart: '15:00',
-    scheduledEnd: '22:00',
-    clockIn: '15:00',
-    clockOut: '22:30',
-    breakMinutes: 45,
-    status: 'SUBMITTED',
-    requestNote: '撤収作業が長引いたため30分延長しました'
-  },
-  {
-    id: 'att3',
-    staffId: 's1',
-    staffName: '山田 太郎',
-    staffKana: 'ヤマダ タロウ',
-    staffCode: 'EMP001',
-    eventId: 'ev1',
-    eventName: 'オクトーバーフェスト',
-    date: '2023-10-03',
-    scheduledStart: '10:00',
-    scheduledEnd: '22:00',
+    id: 'att_demo_1',
+    staffId: 's_pre1',
+    staffName: '既存 太郎 (デモ)',
+    staffCode: 'BFC0001',
+    staffKana: 'キゾン タロウ',
+    eventId: 'ev_demo_1',
+    eventName: '【デモ】東京フェスティバル',
+    date: todayStr,
+    scheduledStart: '09:00',
+    scheduledEnd: '21:00',
     clockIn: null,
     clockOut: null,
-    breakMinutes: 0,
-    status: 'PENDING'
-  },
-  {
-    id: 'att4',
-    staffId: 's2',
-    staffName: '鈴木 花子',
-    staffKana: 'スズキ ハナコ',
-    staffCode: 'EMP002',
-    eventId: 'ev1',
-    eventName: 'オクトーバーフェスト',
-    date: '2023-10-03',
-    scheduledStart: '10:00',
-    scheduledEnd: '22:00',
-    clockIn: null,
-    clockOut: null,
-    breakMinutes: 0,
+    breakMinutes: 60,
     status: 'PENDING'
   }
 ];
-
 export const DUMMY_URGENT: UrgentRecruit[] = [];
 export const DUMMY_ABSENCES: AbsenceReport[] = [];

@@ -1,20 +1,23 @@
 import { GoogleGenAI, Type } from "@google/genai";
-import { User, ShiftRequirement, ShiftAllocation } from '../types';
+import { User, ShiftRequirement, ShiftAllocation, TimeScheduleRow } from '../types';
 
 const getAI = () => new GoogleGenAI({ apiKey: process.env.API_KEY || '' });
 
 export async function validateProfile(profileData: any): Promise<{ isValid: boolean, errors: { field: string, message: string }[] }> {
   try {
     const ai = getAI();
-    const prompt = `以下のアルバイトスタッフのプロフィール情報をチェックし、間違えや不自然な点があれば指摘してください。
-特に以下の点を確認してください：
-- フリガナ(nameKana)に漢字が含まれていないか
-- 口座番号(accountNumber)が7桁の数字であるか
-- 電話番号(phone)の桁数やフォーマットが日本のものとして適切か
-- 「その他」の銀行名が不自然でないか（実在しそうか）
+    const prompt = `以下のアルバイトスタッフのプロフィール情報を厳密にチェックし、間違えや不自然な点があれば指摘してください。
+特に以下の点を厳密に確認し、1つでも違反がある場合は必ず isValid を false にしてください：
+1. フリガナ(nameKana)に漢字が含まれていないか（含まれている場合はエラー）
+2. 銀行名(bankName)が実在する日本の銀行として不自然でないか。「あああ」やデタラメな文字列、存在しない銀行名はエラー。
+3. 支店名(branchName)が実在する日本の支店名として不自然でないか。「あああ」やデタラメな文字列はエラー。
+4. 支店番号(branchCode)が数字3桁であるか（3桁以外はエラー）
+5. 口座番号(accountNumber)が7桁の数字であるか（7桁以外はエラー）
+6. 電話番号(phone)の桁数やフォーマットが日本のものとして適切か
 
 【重要】
-住所や最寄り駅と、銀行の支店名が地理的に離れていても、会社指定口座などで作成する場合があるため、地理的な不一致は絶対にエラーや不自然な点として指摘しないでください。
+住所と銀行の支店名が地理的に離れていても、会社指定口座などで作成する場合があるため、地理的な不一致は絶対にエラーとして指摘しないでください。
+しかし、銀行名、支店名、支店番号のいずれかに明らかなデタラメ・不正な値が入力されている場合は必ず isValid: false とし、errors に具体的な指摘を含めてください。
 
 データ:
 ${JSON.stringify(profileData)}
@@ -34,7 +37,7 @@ ${JSON.stringify(profileData)}
               items: {
                 type: Type.OBJECT,
                 properties: {
-                  field: { type: Type.STRING, description: "エラーのあるプロパティ名 (例: nameKana, accountNumber)" },
+                  field: { type: Type.STRING, description: "エラーのあるプロパティ名 (例: nameKana, branchCode, accountNumber)" },
                   message: { type: Type.STRING, description: "エラーの理由" }
                 }
               }
@@ -128,36 +131,140 @@ export async function generateAccessInfo(locationName: string): Promise<string> 
   }
 }
 
-// 簡易的なExcelスケジュール解析モック（デモ用）
-export async function parseScheduleFromExcel(base64Data: string): Promise<any> {
-  // 実際にはGeminiにbase64Dataを渡して解析させるが、ここではデモ用の固定データを返す
+// サンプルデータ形式のCSVからステージスケジュールを解析する関数
+export function parseStageScheduleFromCSV(csvText: string): Record<string, {time: string, title: string}[]> | null {
+  try {
+    const lines = csvText.split(/\r?\n/).map(l => l.trim());
+    if (lines.length < 4) return null; // 行数が足りない
+    
+    // 2行目に時間が入っている前提 (例: ,12:30,15:00,16:40...)
+    const times = lines[1].split(',');
+    
+    const schedulesByDate: Record<string, {time: string, title: string}[]> = {};
+    
+    // 4行目以降がデータ行 (例: 2月10日(火),,,オアの歌唱,キルヒ...)
+    for (let i = 3; i < lines.length; i++) {
+      const cols = lines[i].split(',');
+      if (!cols[0]) continue;
+      
+      const dateStr = cols[0].trim(); // "2月10日(火)" など
+      const events = [];
+      
+      for (let j = 1; j < cols.length; j++) {
+        if (cols[j] && cols[j].trim() && times[j] && times[j].trim()) {
+          events.push({ 
+            time: times[j].trim(), 
+            title: cols[j].trim() 
+          });
+        }
+      }
+      if (events.length > 0) {
+        // 時刻順にソートしておく
+        events.sort((a, b) => a.time.localeCompare(b.time));
+        schedulesByDate[dateStr] = events;
+      }
+    }
+    return Object.keys(schedulesByDate).length > 0 ? schedulesByDate : null;
+  } catch (err) {
+    console.error("CSV Parse Error:", err);
+    return null;
+  }
+}
+
+// Excelパースモック(CSVパースにフォールバック)
+export async function parseScheduleFromExcel(base64Data: string, rawText?: string): Promise<any> {
+  if (rawText) {
+    const parsed = parseStageScheduleFromCSV(rawText);
+    if (parsed) return parsed;
+  }
+  
+  // フォールバック用のダミーデータ
   return new Promise((resolve) => {
     setTimeout(() => {
       resolve([
-        {
-          date: '2023-10-01',
-          gatherTime: '09:00',
-          openTime: '11:00',
-          closeTime: '21:00',
-          stageEvents: [
-            { time: '12:00', title: 'オープニング・乾杯' },
-            { time: '15:00', title: 'ドイツバンドステージ①' },
-            { time: '18:00', title: 'ドイツバンドステージ②' }
-          ]
-        },
-        {
-          date: '2023-10-02',
-          gatherTime: '09:30',
-          openTime: '11:00',
-          closeTime: '21:00',
-          stageEvents: [
-            { time: '14:00', title: '大道芸ステージ' },
-            { time: '19:00', title: 'ドイツバンドステージ' }
-          ]
-        }
+        { time: '12:00', title: 'オープニング・ゲスト挨拶' },
+        { time: '14:30', title: 'スペシャルバンドライブ①' },
+        { time: '17:00', title: 'スペシャルバンドライブ②' },
+        { time: '19:30', title: 'フィナーレ・抽選会' }
       ]);
-    }, 1500);
+    }, 1000);
   });
+}
+
+// タイムスケジュール表（15分刻み・休憩回し）をAIで自動生成する関数
+export async function generateTimeSchedule(
+  allocatedPins: any[],
+  openTime: string,
+  closeTime: string
+): Promise<TimeScheduleRow[]> {
+  try {
+    const ai = getAI();
+    const prompt = `イベントアルバイトの1日のタイムスケジュール（休憩回し表）を自動作成してください。
+開始時刻: ${openTime}、終了時刻: ${closeTime}です。
+15分刻みで、各ポジション（またはスタッフ）ごとのスケジュールを作成してください。
+
+以下の配置データを元に作成してください。
+${JSON.stringify(allocatedPins)}
+
+要件：
+- 15分刻みのタイムラインを作成し、各時間に「業務内容（例：当日券販売、場内清掃など）」または「休憩」を割り当ててください。
+- 休憩の場合は isBreak を true にしてください。交代で休憩が回るように（ブースが無人にならないように）配慮してください。
+- 1人あたり、1日に合計60分以上の休憩が取れるようにしてください（細かく分けてもまとめてでも可）。
+- 戻り値は以下のJSONスキーマに厳密に従ってください。
+
+JSONスキーマ:
+[
+  {
+    "position": "ブースまたは役割名",
+    "staffName": "担当スタッフ名 (複数いる場合は1人ずつ行を分ける)",
+    "tasks": [
+      { "time": "10:00", "task": "オープン準備", "isBreak": false },
+      { "time": "10:15", "task": "当日券販売", "isBreak": false },
+      { "time": "12:00", "task": "休憩", "isBreak": true }
+    ]
+  }
+]
+`;
+
+    const response = await ai.models.generateContent({
+      model: 'gemini-3-pro-preview',
+      contents: prompt,
+      config: {
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: Type.ARRAY,
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              position: { type: Type.STRING },
+              staffName: { type: Type.STRING },
+              tasks: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    time: { type: Type.STRING },
+                    task: { type: Type.STRING },
+                    isBreak: { type: Type.BOOLEAN }
+                  },
+                  required: ['time', 'task', 'isBreak']
+                }
+              }
+            },
+            required: ['position', 'tasks']
+          }
+        }
+      }
+    });
+
+    if (response.text) {
+      return JSON.parse(response.text);
+    }
+    return [];
+  } catch (err) {
+    console.error("AI TimeSchedule Generation Error:", err);
+    return [];
+  }
 }
 
 // マニュアルチャットボット（お客様質問対応アシスタント）

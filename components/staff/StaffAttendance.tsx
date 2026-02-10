@@ -1,11 +1,9 @@
 import React, { useState } from 'react';
 import { Card, Badge, Button, Modal, Input, Select } from '../ui/common';
-import { DUMMY_ATTENDANCES } from '../../constants';
 import { Clock, CalendarCheck, Edit3 } from 'lucide-react';
-import { AttendanceRecord } from '../../types';
+import { AttendanceRecord, User } from '../../types';
 
-export default function StaffAttendance() {
-  // 初期表示タブを 'schedule' (今後の予定) に変更
+export default function StaffAttendance({ attendances, user }: { attendances: AttendanceRecord[], user: User }) {
   const [tab, setTab] = useState<'history' | 'schedule'>('schedule');
   const [selectedRecord, setSelectedRecord] = useState<AttendanceRecord | null>(null);
   const [requestNote, setRequestNote] = useState('');
@@ -13,9 +11,11 @@ export default function StaffAttendance() {
   const [changeStartTime, setChangeStartTime] = useState('');
   const [changeEndTime, setChangeEndTime] = useState('');
 
-  // ダミーデータを予定と履歴に分ける
-  const schedules = DUMMY_ATTENDANCES.filter(a => a.clockIn === null);
-  const histories = DUMMY_ATTENDANCES.filter(a => a.clockIn !== null).sort((a,b) => b.date.localeCompare(a.date));
+  // 自分のデータだけに絞る
+  const myData = (attendances || []).filter(a => a.staffId === user.id);
+  
+  const schedules = myData.filter(a => a.clockIn === null);
+  const histories = myData.filter(a => a.clockIn !== null).sort((a,b) => b.date.localeCompare(a.date));
 
   const handleEditRequest = (record: AttendanceRecord) => {
     setSelectedRecord(record);
@@ -30,7 +30,7 @@ export default function StaffAttendance() {
       alert('理由・相談内容を入力してください。');
       return;
     }
-    alert('管理者に依頼を送信しました。');
+    alert('管理者に修正・相談の依頼を送信しました。');
     setSelectedRecord(null);
   };
 
@@ -71,7 +71,7 @@ export default function StaffAttendance() {
           {schedules.length === 0 && (
             <div className="text-center p-8 text-gray-600 bg-white rounded-lg border-2 border-dashed border-gray-300">
               <CalendarCheck size={40} className="mx-auto text-gray-400 mb-3"/>
-              <p className="font-medium">現在確定している勤務予定はありません。</p>
+              <p className="font-medium text-sm">現在確定している勤務予定はありません。</p>
             </div>
           )}
         </div>
@@ -91,11 +91,11 @@ export default function StaffAttendance() {
               <div className="grid grid-cols-3 text-center text-sm mb-3 text-gray-900">
                 <div className="border-r border-gray-200">
                   <span className="text-xs text-gray-600 block mb-0.5">出勤</span>
-                  <span className="font-bold font-mono">{h.clockIn}</span>
+                  <span className="font-bold font-mono">{h.clockIn || '--:--'}</span>
                 </div>
                 <div className="border-r border-gray-200">
                   <span className="text-xs text-gray-600 block mb-0.5">退勤</span>
-                  <span className="font-bold font-mono">{h.clockOut}</span>
+                  <span className="font-bold font-mono">{h.clockOut || '--:--'}</span>
                 </div>
                 <div>
                   <span className="text-xs text-gray-600 block mb-0.5">休憩</span>
@@ -107,6 +107,12 @@ export default function StaffAttendance() {
               </Button>
             </Card>
           ))}
+          {histories.length === 0 && (
+            <div className="text-center p-8 text-gray-600 bg-white rounded-lg border-2 border-dashed border-gray-300">
+              <Clock size={40} className="mx-auto text-gray-400 mb-3"/>
+              <p className="font-medium text-sm">過去の勤務履歴はありません。</p>
+            </div>
+          )}
         </div>
       )}
 
@@ -139,9 +145,9 @@ export default function StaffAttendance() {
                 <div className="bg-gray-100 p-3 rounded border border-gray-300">
                   <label className="block text-sm font-bold text-gray-800 mb-2">変更希望時間</label>
                   <div className="flex items-center gap-2">
-                    <input type="time" className="border border-gray-300 rounded p-2 w-full text-gray-900 bg-white focus:ring-2 focus:ring-indigo-500 outline-none" value={changeStartTime} onChange={(e) => setChangeStartTime(e.target.value)} />
+                    <input type="time" className="border border-gray-300 rounded p-2 w-full text-gray-900 bg-white focus:ring-2 focus:ring-indigo-500 outline-none font-bold" value={changeStartTime} onChange={(e) => setChangeStartTime(e.target.value)} />
                     <span className="text-gray-700 font-bold">〜</span>
-                    <input type="time" className="border border-gray-300 rounded p-2 w-full text-gray-900 bg-white focus:ring-2 focus:ring-indigo-500 outline-none" value={changeEndTime} onChange={(e) => setChangeEndTime(e.target.value)} />
+                    <input type="time" className="border border-gray-300 rounded p-2 w-full text-gray-900 bg-white focus:ring-2 focus:ring-indigo-500 outline-none font-bold" value={changeEndTime} onChange={(e) => setChangeEndTime(e.target.value)} />
                   </div>
                 </div>
               )}
@@ -151,14 +157,14 @@ export default function StaffAttendance() {
           <div className="mb-4">
             <label className="block text-sm font-bold text-gray-800 mb-1">理由・詳細 *</label>
             <textarea 
-              className="w-full border border-gray-300 rounded p-3 focus:ring-2 focus:ring-indigo-500 outline-none min-h-[100px] text-gray-900 bg-white placeholder-gray-400"
+              className="w-full border border-gray-300 rounded p-3 focus:ring-2 focus:ring-indigo-500 outline-none min-h-[100px] text-gray-900 bg-white placeholder-gray-400 font-medium"
               placeholder={requestType === 'CANCEL' ? "例：体調不良のため、急な家庭の事情で..." : "例：学校の授業が延びるため、打刻を忘れてしまったため..."}
               value={requestNote}
               onChange={(e) => setRequestNote(e.target.value)}
             />
           </div>
 
-          <Button className="w-full py-3 font-bold text-lg" onClick={submitRequest}>
+          <Button className="w-full py-4 font-bold text-lg shadow-lg" onClick={submitRequest}>
             管理者に送信する
           </Button>
         </div>

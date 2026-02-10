@@ -1,11 +1,9 @@
 import React from 'react';
 import { Card, Badge } from '../ui/common';
 import { Users, UserCircle } from 'lucide-react';
-import { DUMMY_STAFF } from '../../constants';
 
 export default function StaffMembers({ events }: any) {
-  // デモ用に最初のイベントを表示
-  const activeEvent = events[0];
+  const activeEvent = events && events.length > 0 ? events[0] : null;
 
   return (
     <div className="space-y-4">
@@ -18,40 +16,12 @@ export default function StaffMembers({ events }: any) {
       </div>
 
       <Card>
-        <h3 className="font-bold text-gray-700 mb-3 border-b pb-2">{activeEvent?.name}</h3>
+        <h3 className="font-bold text-gray-700 mb-3 border-b pb-2">{activeEvent ? activeEvent.name : 'イベント未選択'}</h3>
         
         <div className="space-y-4">
-          <div className="bg-gray-50 p-3 rounded border">
-            <h4 className="font-bold text-sm text-indigo-700 mb-2">運営部門</h4>
-            <ul className="space-y-2">
-              <li className="flex justify-between items-center text-sm bg-white p-2 rounded shadow-sm border border-gray-100">
-                <div className="flex items-center gap-2">
-                  <UserCircle size={18} className="text-gray-400" />
-                  <span className="font-bold">山田 太郎 (あなた)</span>
-                </div>
-                <span className="text-gray-500 text-xs">当日券ブース</span>
-              </li>
-              <li className="flex justify-between items-center text-sm bg-white p-2 rounded shadow-sm border border-gray-100">
-                <div className="flex items-center gap-2">
-                  <UserCircle size={18} className="text-gray-400" />
-                  <span className="font-bold">佐藤 次郎</span>
-                </div>
-                <span className="text-gray-500 text-xs">インフォメーション</span>
-              </li>
-            </ul>
-          </div>
-
-          <div className="bg-gray-50 p-3 rounded border">
-            <h4 className="font-bold text-sm text-red-600 mb-2">飲食部門</h4>
-            <ul className="space-y-2">
-              <li className="flex justify-between items-center text-sm bg-white p-2 rounded shadow-sm border border-gray-100">
-                <div className="flex items-center gap-2">
-                  <UserCircle size={18} className="text-gray-400" />
-                  <span className="font-bold">鈴木 花子</span>
-                </div>
-                <span className="text-gray-500 text-xs">ビールテントA</span>
-              </li>
-            </ul>
+          <div className="text-center p-8 bg-gray-50 rounded border-2 border-dashed border-gray-300 text-gray-500">
+            <Users size={32} className="mx-auto mb-2 text-gray-400" />
+            <p className="font-bold text-sm">現在配置されているメンバーはいません。</p>
           </div>
         </div>
       </Card>

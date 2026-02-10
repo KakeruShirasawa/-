@@ -13,6 +13,7 @@ export interface User {
   adminType?: AdminType;
   department?: Department; // 運営、飲食(安部)、飲食(櫻井)
   isLeader?: boolean;      // リーダー権限
+  isSuperAdmin?: boolean;  // 新規: 特権管理者(アドミニストレータ)かどうか
   name: string;
   nameKana: string;
   postalCode?: string;
@@ -28,8 +29,15 @@ export interface User {
   experience: string[];
   hourlyRate: number;
   leaderAllowance: number;
+  transportFee?: number;   // 新規: 往復交通費
+  occupation?: string;     // 新規: 職業区分 (学生、社会人など)
+  schoolGrade?: string;    // 新規: 学年
   isProfileComplete?: boolean;
   hasAgreedToTerms?: boolean; // 規約への同意ステータス
+  isApproved?: boolean; // 管理者承認ステータス
+  email?: string; // ログイン用のメアド
+  password?: string; // ログイン用のパスワード
+  forcePasswordChange?: boolean; // 新規: 初回ログイン時にパスワード変更を強制するか
 }
 
 export interface BaseTime {
@@ -55,6 +63,8 @@ export interface DailySchedule {
   date: string;
   gatherTime: string;
   openTime: string;
+  lastEntryTime?: string; // 新規: 最終入場受付
+  lastOrderTime?: string; // 新規: 飲食ラストオーダー
   closeTime: string;
   stageEvents: StageEvent[];
 }
@@ -79,6 +89,7 @@ export interface EventData {
   teardownBaseTimes?: BaseTime[]; // 搬出用シフト
   booths: Booth[];
   accessInfo?: string;
+  nearestStation?: string; // 新規: 会場最寄り駅
   eventUrl?: string; // イベント公式HP URL
   manualText?: string;
   manualPdfName?: string;
@@ -151,4 +162,17 @@ export interface MapPinData {
   customName?: string; // カスタム名称(控室など)
   requiredCount: number;
   allocatedStaff: { id: string; name: string }[];
+}
+
+// タイムスケジュール(休憩回し表)の型
+export interface TimeScheduleTask {
+  time: string;
+  task: string;
+  isBreak: boolean;
+}
+
+export interface TimeScheduleRow {
+  position: string;
+  staffName?: string;
+  tasks: TimeScheduleTask[];
 }

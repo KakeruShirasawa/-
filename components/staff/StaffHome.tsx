@@ -1,21 +1,33 @@
 import React, { useState } from 'react';
 import { Card, Button, Modal, Select, Input, Badge } from '../ui/common';
-import { Megaphone, Stethoscope, CalendarCheck, Clock, FileText, Flag, PlayCircle, StopCircle } from 'lucide-react';
-import { DUMMY_URGENT, DUMMY_ATTENDANCES } from '../../constants';
-import { EventData, DailySchedule } from '../../types';
+import { Megaphone, Stethoscope, CalendarCheck, Clock, FileText, Flag, PlayCircle, StopCircle, Bell, MapPin, CheckCircle, Navigation, Edit3 } from 'lucide-react';
+import { DUMMY_URGENT } from '../../constants';
+import { EventData, DailySchedule, AttendanceRecord } from '../../types';
 
-export default function StaffHome({ user, events }: any) {
+export default function StaffHome({ user, events, attendances, onClockAction, onGoToAttendance }: any) {
   const [showAbsenceModal, setShowAbsenceModal] = useState(false);
   const [absenceType, setAbsenceType] = useState('LATE');
   const [absenceReason, setAbsenceReason] = useState('');
   const [absenceRoute, setAbsenceRoute] = useState('');
+  
+  const [isGettingLocation, setIsGettingLocation] = useState(false);
 
-  const schedules = DUMMY_ATTENDANCES.filter(a => a.clockIn === null);
-  const nextSchedule = schedules.length > 0 ? schedules[0] : null;
+  const todayStr = new Date().toISOString().split('T')[0];
 
-  // INITIAL_EVENTSの代わりにpropsから渡されるeventsを使用してスケジュールを参照
+  // 自分の全スケジュール
+  const mySchedules = (attendances || []).filter((a: AttendanceRecord) => a.staffId === user.id);
+  
+  // 今日のスケジュール
+  const todaySchedule = mySchedules.find((a: AttendanceRecord) => a.date === todayStr);
+
+  // 次回の予定 (未打刻の中で直近のもの)
+  const upcomingSchedules = mySchedules.filter((a: AttendanceRecord) => a.clockIn === null && a.date >= todayStr).sort((a: AttendanceRecord, b: AttendanceRecord) => a.date.localeCompare(b.date));
+  const nextSchedule = upcomingSchedules.length > 0 ? upcomingSchedules[0] : null;
+
   const eventDetail = nextSchedule ? events.find((e: EventData) => e.id === nextSchedule.eventId) : null;
   const todayDailySchedule = eventDetail?.schedules?.find((s: DailySchedule) => s.date === nextSchedule?.date);
+
+  const notifications: any[] = [];
 
   const handleSendAbsence = () => {
     if (!absenceReason) return alert('理由を入力してください');
@@ -25,8 +37,19 @@ export default function StaffHome({ user, events }: any) {
     setAbsenceRoute('');
   };
 
+  const handleClockActionWrapper = (type: 'IN' | 'OUT') => {
+    if (!todaySchedule) return;
+    setIsGettingLocation(true);
+    // GPS取得のモックアニメーション
+    setTimeout(() => {
+      setIsGettingLocation(false);
+      onClockAction(type, todaySchedule.id);
+      alert('現在地を記録し、打刻を完了しました。');
+    }, 1500);
+  };
+
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 pb-32">
       
       {DUMMY_URGENT.length > 0 && (
         <div className="bg-red-50 border-l-4 border-red-600 p-4 rounded shadow-sm border border-red-200">
@@ -40,30 +63,120 @@ export default function StaffHome({ user, events }: any) {
         </div>
       )}
 
-      <Card className="bg-gradient-to-br from-indigo-700 to-purple-800 text-white border-none shadow-lg relative overflow-hidden p-6">
-        <div className="absolute top-0 right-0 -mr-8 -mt-8 w-32 h-32 rounded-full bg-white opacity-10"></div>
-        <div className="absolute bottom-0 left-0 -ml-8 -mb-8 w-24 h-24 rounded-full bg-white opacity-10"></div>
-
-        <h2 className="text-lg font-bold mb-4 relative z-10 flex items-center gap-2">
-          <CalendarCheck size={22} className="text-indigo-200" /> 次回の勤務予定
-        </h2>
-        
-        {nextSchedule ? (
-          <div className="relative z-10 bg-black/30 p-5 rounded-xl backdrop-blur-sm border border-white/20 shadow-inner">
-            <div className="font-black text-2xl mb-1 text-white tracking-wide">{nextSchedule.date}</div>
-            <div className="text-base font-bold text-white mb-4 opacity-90">{nextSchedule.eventName}</div>
-            <div className="flex items-center gap-2 font-mono font-bold bg-white text-indigo-900 w-fit px-3 py-1.5 rounded shadow-sm">
-              <Clock size={18} /> {nextSchedule.scheduledStart} 〜 {nextSchedule.scheduledEnd}
+      {/* 本日のWeb打刻パネル (今日の予定がある場合のみ表示) */}
+      {todaySchedule && (
+        <Card className="border-2 border-indigo-500 shadow-lg bg-white relative overflow-hidden">
+          <div className="absolute top-0 right-0 bg-indigo-500 text-white text-xs px-3 py-1 rounded-bl-lg font-bold">本日のシフト</div>
+          <div className="mb-4">
+            <p className="text-sm font-bold text-gray-500 mb-1">{todaySchedule.date} の予定</p>
+            <h2 className="text-xl font-black text-indigo-900">{todaySchedule.eventName}</h2>
+            <div className="font-mono text-gray-600 font-bold bg-gray-100 px-2 py-1 rounded inline-block mt-2 text-sm">
+              {todaySchedule.scheduledStart} 〜 {todaySchedule.scheduledEnd}
             </div>
           </div>
+
+          <div className="flex gap-4 justify-center">
+             <button 
+                className={`flex-1 py-4 rounded-2xl flex flex-col items-center justify-center transition-all shadow-md ${
+                  todaySchedule.clockIn 
+                    ? 'bg-gray-100 text-gray-400 border-2 border-gray-200 cursor-not-allowed' 
+                    : 'bg-indigo-600 text-white hover:bg-indigo-700 active:scale-95'
+                }`}
+                disabled={!!todaySchedule.clockIn || isGettingLocation}
+                onClick={() => handleClockActionWrapper('IN')}
+             >
+                {isGettingLocation && !todaySchedule.clockIn ? (
+                  <Navigation className="animate-spin mb-2" size={32} />
+                ) : (
+                  <PlayCircle size={32} className={`mb-2 ${!todaySchedule.clockIn ? 'fill-current text-white' : ''}`} />
+                )}
+                <span className="font-black text-xl">出勤</span>
+                {todaySchedule.clockIn && <span className="text-xs font-bold mt-1">{todaySchedule.clockIn} 打刻済</span>}
+             </button>
+             
+             <button 
+                className={`flex-1 py-4 rounded-2xl flex flex-col items-center justify-center transition-all shadow-md ${
+                  (!todaySchedule.clockIn || todaySchedule.clockOut)
+                    ? 'bg-gray-100 text-gray-400 border-2 border-gray-200 cursor-not-allowed' 
+                    : 'bg-red-600 text-white hover:bg-red-700 active:scale-95'
+                }`}
+                disabled={!todaySchedule.clockIn || !!todaySchedule.clockOut || isGettingLocation}
+                onClick={() => handleClockActionWrapper('OUT')}
+             >
+                {isGettingLocation && todaySchedule.clockIn && !todaySchedule.clockOut ? (
+                  <Navigation className="animate-spin mb-2" size={32} />
+                ) : (
+                  <StopCircle size={32} className={`mb-2 ${todaySchedule.clockIn && !todaySchedule.clockOut ? 'fill-current text-white' : ''}`} />
+                )}
+                <span className="font-black text-xl">退勤</span>
+                {todaySchedule.clockOut && <span className="text-xs font-bold mt-1">{todaySchedule.clockOut} 打刻済</span>}
+             </button>
+          </div>
+          <div className="mt-3 text-center">
+            <span className="text-[10px] font-bold text-gray-500 flex items-center justify-center gap-1">
+              <MapPin size={12}/> 打刻時に位置情報(GPS)を送信します
+            </span>
+          </div>
+        </Card>
+      )}
+
+      {/* 次回の予定パネル（今日がない場合のみ目立たせる） */}
+      {!todaySchedule && (
+        <Card className="bg-gradient-to-br from-indigo-700 to-purple-800 text-white border-none shadow-lg relative overflow-hidden p-6">
+          <div className="absolute top-0 right-0 -mr-8 -mt-8 w-32 h-32 rounded-full bg-white opacity-10"></div>
+          <div className="absolute bottom-0 left-0 -ml-8 -mb-8 w-24 h-24 rounded-full bg-white opacity-10"></div>
+
+          <h2 className="text-lg font-bold mb-4 relative z-10 flex items-center gap-2">
+            <CalendarCheck size={22} className="text-indigo-200" /> 次回の勤務予定
+          </h2>
+          
+          {nextSchedule ? (
+            <div className="relative z-10 bg-black/30 p-5 rounded-xl backdrop-blur-sm border border-white/20 shadow-inner">
+              <div className="font-black text-2xl mb-1 text-white tracking-wide">{nextSchedule.date}</div>
+              <div className="text-base font-bold text-white mb-4 opacity-90">{nextSchedule.eventName}</div>
+              <div className="flex items-center gap-2 font-mono font-bold bg-white text-indigo-900 w-fit px-3 py-1.5 rounded shadow-sm">
+                <Clock size={18} /> {nextSchedule.scheduledStart} 〜 {nextSchedule.scheduledEnd}
+              </div>
+            </div>
+          ) : (
+            <div className="relative z-10 bg-black/20 p-5 rounded-xl text-center backdrop-blur-sm border border-white/20">
+              <p className="text-sm font-bold text-white">現在確定している勤務予定はありません。</p>
+            </div>
+          )}
+        </Card>
+      )}
+
+      <Card className="border-t-4 border-yellow-400 shadow-md">
+        <h3 className="font-bold text-gray-900 mb-3 flex items-center gap-2 text-lg">
+          <Bell size={20} className="text-yellow-500" /> お知らせ・通知
+        </h3>
+        {notifications.length > 0 ? (
+          <div className="space-y-3">
+            {notifications.map(note => (
+              <div key={note.id} className="flex gap-3 items-start border-b border-gray-100 pb-3 last:border-0 last:pb-0">
+                <div className="flex-shrink-0 mt-0.5">
+                  {note.isNew ? (
+                    <div className="w-2 h-2 rounded-full bg-red-500 mt-1.5 shadow-sm"></div>
+                  ) : (
+                    <div className="w-2 h-2 rounded-full bg-gray-300 mt-1.5"></div>
+                  )}
+                </div>
+                <div>
+                  <p className="text-xs font-bold text-gray-500 mb-1">{note.date}</p>
+                  <p className={`text-sm font-medium leading-snug ${note.isNew ? 'text-gray-900 font-bold' : 'text-gray-700'}`}>
+                    {note.title}
+                  </p>
+                </div>
+              </div>
+            ))}
+          </div>
         ) : (
-          <div className="relative z-10 bg-black/20 p-5 rounded-xl text-center backdrop-blur-sm border border-white/20">
-            <p className="text-sm font-bold text-white">現在確定している勤務予定はありません。</p>
+          <div className="text-center p-4 text-gray-500 text-sm font-bold">
+            現在、新しいお知らせはありません。
           </div>
         )}
       </Card>
 
-      {/* 本日の全体スケジュール セクションのUI改善 */}
       {todayDailySchedule && (
         <Card className="border-t-4 border-indigo-600 shadow-md">
           <h3 className="font-bold text-gray-900 mb-4 flex items-center gap-2 text-lg">
@@ -83,36 +196,24 @@ export default function StaffHome({ user, events }: any) {
               <span className="font-black text-red-900 text-lg">{todayDailySchedule.closeTime}</span>
             </div>
           </div>
-          
-          {todayDailySchedule.stageEvents && todayDailySchedule.stageEvents.length > 0 && (
-            <div>
-              <p className="text-sm font-bold text-gray-700 mb-3 border-b-2 border-gray-200 pb-1">ステージ・イベント等</p>
-              <div className="relative border-l-2 border-indigo-200 ml-3 pl-5 space-y-4">
-                {todayDailySchedule.stageEvents.map((ev: any, i: number) => (
-                  <div key={i} className="text-sm flex gap-3 items-center relative">
-                    <div className="absolute -left-[26px] top-1/2 -translate-y-1/2 w-3 h-3 bg-indigo-600 rounded-full border-2 border-white ring-2 ring-indigo-100 shadow-sm"></div>
-                    <span className="font-mono font-bold text-indigo-900 bg-indigo-50 px-2.5 py-1 rounded-md border border-indigo-100 w-16 shrink-0 text-center shadow-sm">{ev.time}</span>
-                    <span className="font-bold text-gray-800 leading-tight">{ev.title}</span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
         </Card>
       )}
 
       <div className="grid grid-cols-2 gap-4">
         <button 
           onClick={() => setShowAbsenceModal(true)}
-          className="flex flex-col items-center justify-center gap-3 bg-white p-5 rounded-xl shadow-sm border border-gray-200 text-gray-800 hover:border-red-400 hover:text-red-700 transition-colors group"
+          className="flex flex-col items-center justify-center gap-3 bg-white p-5 rounded-2xl shadow-md border border-gray-200 text-gray-800 hover:border-red-400 hover:text-red-700 transition-colors group active:scale-95"
         >
           <div className="bg-red-50 p-4 rounded-full text-red-600 group-hover:bg-red-100 transition-colors"><Stethoscope size={28} /></div>
           <span className="text-sm font-bold">遅刻・欠席の連絡</span>
         </button>
-        <div className="flex flex-col items-center justify-center gap-3 bg-white p-5 rounded-xl shadow-sm border border-gray-200 text-gray-800 hover:border-indigo-400 hover:text-indigo-700 transition-colors cursor-pointer group">
-          <div className="bg-indigo-50 p-4 rounded-full text-indigo-600 group-hover:bg-indigo-100 transition-colors"><FileText size={28} /></div>
-          <span className="text-sm font-bold">業務マニュアル確認</span>
-        </div>
+        <button 
+          onClick={onGoToAttendance}
+          className="flex flex-col items-center justify-center gap-3 bg-white p-5 rounded-2xl shadow-md border border-gray-200 text-gray-800 hover:border-indigo-400 hover:text-indigo-700 transition-colors active:scale-95 group"
+        >
+          <div className="bg-indigo-50 p-4 rounded-full text-indigo-600 group-hover:bg-indigo-100 transition-colors"><Edit3 size={28} /></div>
+          <span className="text-sm font-bold">打刻修正の依頼</span>
+        </button>
       </div>
 
       <Modal isOpen={showAbsenceModal} onClose={() => setShowAbsenceModal(false)} title="遅延・体調不良の連絡">
@@ -150,7 +251,7 @@ export default function StaffHome({ user, events }: any) {
             />
           )}
 
-          <Button className="w-full flex justify-center items-center gap-2 py-3 font-bold text-lg" variant="danger" onClick={handleSendAbsence}>
+          <Button className="w-full flex justify-center items-center gap-2 py-4 font-bold text-lg shadow-lg" variant="danger" onClick={handleSendAbsence}>
             <Stethoscope size={20} /> 管理者に送信する
           </Button>
         </div>

@@ -1,13 +1,15 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Card, Button, Select, Input } from '../ui/common';
-import { DUMMY_STAFF } from '../../constants';
-import { generateShiftAllocation } from '../../services/geminiService';
-import { EventData, ShiftRequirement, MapPinData } from '../../types';
-import { Wand2, Bell, RefreshCw, MapPin, X, AlertTriangle, CheckCircle, Save } from 'lucide-react';
+import { generateShiftAllocation, generateTimeSchedule } from '../../services/geminiService';
+import { EventData, ShiftRequirement, MapPinData, User, DailySchedule, TimeScheduleRow } from '../../types';
+import { Wand2, Bell, RefreshCw, MapPin, X, AlertTriangle, Save, Clock, ZoomIn, ZoomOut, FileSpreadsheet, Sparkles } from 'lucide-react';
 
-export default function ShiftManager({ user, events }: any) {
-  const [selectedEventId, setSelectedEventId] = useState<string>(events[0]?.id || '');
-  const [targetDate, setTargetDate] = useState(events[0]?.dates[0] || '');
+export default function ShiftManager({ user, events, customUsers = [] }: any) {
+  // 事務所(OFFICE)のイベントを除外
+  const targetEvents = events.filter((e: EventData) => e.eventType !== 'OFFICE');
+  
+  const [selectedEventId, setSelectedEventId] = useState<string>(targetEvents[0]?.id || '');
+  const [targetDate, setTargetDate] = useState(targetEvents[0]?.dates[0] || '');
   const [phase, setPhase] = useState<'PLAN' | 'TODAY' | 'ACTUAL'>('PLAN');
   const [isGenerating, setIsGenerating] = useState(false);
   
@@ -15,16 +17,24 @@ export default function ShiftManager({ user, events }: any) {
   const [allPins, setAllPins] = useState<MapPinData[]>([]);
   const [selectedPinId, setSelectedPinId] = useState<string | null>(null);
   
+  // 図面のズーム倍率
+  const [zoom, setZoom] = useState(1);
+  
   // AI学習用の実績データ保存ステート
   const [actualAllocations, setActualAllocations] = useState<any[]>([]);
   
   // 手動追加用ステート
   const [selectedStaffToAdd, setSelectedStaffToAdd] = useState('');
 
-  const containerRef = useRef<HTMLDivElement>(null);
+  // タイムスケジュール表
+  const [timeTable, setTimeTable] = useState<TimeScheduleRow[]>([]);
+  const [isGeneratingTimeTable, setIsGeneratingTimeTable] = useState(false);
 
-  const selectedEvent = events.find((e: EventData) => e.id === selectedEventId);
+  const selectedEvent = targetEvents.find((e: EventData) => e.id === selectedEventId);
   const adminType = user.adminType || 'ALL';
+
+  // 承認済みのスタッフを対象とする
+  const approvedStaff = customUsers.filter((u: User) => u.isApproved);
 
   const getAvailableBooths = () => {
     if (!selectedEvent) return [];
@@ -39,21 +49,32 @@ export default function ShiftManager({ user, events }: any) {
   
   // 現在選択中の日付のピン
   const currentPins = allPins.filter(p => p.date === targetDate);
+  
+  // 選択中日付のスケジュールを取得
+  const todaySchedule = selectedEvent?.schedules?.find((s: DailySchedule) => s.date === targetDate);
 
   useEffect(() => {
     setTargetDate(selectedEvent?.dates[0] || '');
     setAllPins([]);
     setSelectedPinId(null);
+    setZoom(1);
+    setTimeTable([]);
   }, [selectedEventId]);
 
   useEffect(() => {
     setSelectedPinId(null);
     setSelectedStaffToAdd('');
+    setTimeTable([]); // 日付やフェーズが変わったらリセット
   }, [targetDate, phase]);
 
   const handleMapClick = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (!containerRef.current || !targetDate) return;
-    const rect = containerRef.current.getBoundingClientRect();
+    if (!targetDate) return;
+    
+    // getBoundingClientRect() はズーム(scale)適用済みの表示上の実際のピクセルサイズと座標を返す
+    // e.clientX / clientY は画面上の絶対座標
+    // したがってクリック位置の相対座標（ピクセル）は (e.clientX - rect.left) となる
+    // これを rect.width (表示上の幅) で割れば、元の画像のスケールに依存せず正確なパーセンテージが取得できる
+    const rect = e.currentTarget.getBoundingClientRect();
     const x = ((e.clientX - rect.left) / rect.width) * 100;
     const y = ((e.clientY - rect.top) / rect.height) * 100;
 
@@ -80,7 +101,7 @@ export default function ShiftManager({ user, events }: any) {
 
   const handleAddStaffToPin = (pinId: string) => {
     if (!selectedStaffToAdd) return;
-    const staff = DUMMY_STAFF.find(s => s.id === selectedStaffToAdd);
+    const staff = approvedStaff.find((s: User) => s.id === selectedStaffToAdd);
     if (!staff) return;
 
     const pin = allPins.find(p => p.id === pinId);
@@ -112,10 +133,7 @@ export default function ShiftManager({ user, events }: any) {
       };
     });
 
-    let targetStaff = [...DUMMY_STAFF];
-    if (phase === 'TODAY') {
-      targetStaff = targetStaff.filter(s => s.id !== 's2'); // 鈴木花子(s2)を除外
-    }
+    let targetStaff = [...approvedStaff];
 
     const pastData = actualAllocations.length > 0 ? actualAllocations : undefined;
     const result = await generateShiftAllocation(targetStaff, requirements, pastData);
@@ -128,6 +146,26 @@ export default function ShiftManager({ user, events }: any) {
 
     setAllPins(updatedPins);
     setIsGenerating(false);
+  };
+
+  const handleGenerateTimeTable = async () => {
+    if (currentPins.length === 0) return alert('先にピンを配置し、人を割り当ててください。');
+    if (!todaySchedule?.openTime || !todaySchedule?.closeTime) return alert('本日のOPEN時間とCLOSE時間が設定されていません。イベント設定から行ってください。');
+
+    setIsGeneratingTimeTable(true);
+    
+    // AIに渡すための整形データ
+    const allocatedData = currentPins.map(p => {
+      const bth = availableBooths.find(b => b.id === p.boothId);
+      return {
+        position: bth ? bth.name : p.customName || '名称未設定',
+        staff: p.allocatedStaff.map(s => s.name)
+      };
+    });
+
+    const result = await generateTimeSchedule(allocatedData, todaySchedule.openTime, todaySchedule.closeTime);
+    setTimeTable(result);
+    setIsGeneratingTimeTable(false);
   };
 
   const handleAction = () => {
@@ -154,7 +192,20 @@ export default function ShiftManager({ user, events }: any) {
     }
   };
 
-  if (!selectedEvent) return <div>イベントを作成してください</div>;
+  if (targetEvents.length === 0) {
+    return (
+      <div className="space-y-6">
+        <h2 className="text-2xl font-bold text-gray-900">シフト・配置管理 (図面AI)</h2>
+        <Card className="text-center p-12 border-2 border-dashed border-gray-300 bg-gray-50">
+          <MapPin size={48} className="mx-auto text-gray-400 mb-4" />
+          <p className="text-lg font-bold text-gray-700">現在、シフト・配置管理が必要なイベントはありません。</p>
+          <p className="text-sm text-gray-500 mt-2">※事務所作業はシフト・配置管理の対象外です。</p>
+        </Card>
+      </div>
+    );
+  }
+
+  if (!selectedEvent) return <div>イベントを選択してください</div>;
 
   const totalRequired = currentPins.reduce((sum, p) => sum + p.requiredCount, 0);
   const totalAllocated = currentPins.reduce((sum, p) => sum + p.allocatedStaff.length, 0);
@@ -175,7 +226,7 @@ export default function ShiftManager({ user, events }: any) {
           <Select 
             value={selectedEventId} 
             onChange={(e:any) => setSelectedEventId(e.target.value)} 
-            options={events.map((e: EventData) => ({ value: e.id, label: e.name }))} 
+            options={targetEvents.map((e: EventData) => ({ value: e.id, label: e.name }))} 
             className="mb-0 w-48"
           />
           <Select 
@@ -233,38 +284,92 @@ export default function ShiftManager({ user, events }: any) {
                 )}
               </div>
             </div>
-            
-            <p className="text-xs font-medium text-gray-600 mb-3 bg-gray-50 p-2 rounded inline-block border border-gray-200">※画像上をクリックしてピンを追加してください。ドラッグで移動はできませんが、再クリックで選択・削除可能です。</p>
 
-            <div 
-              className="relative w-full h-[500px] bg-gray-200 rounded-lg overflow-hidden cursor-crosshair border-4 border-dashed border-gray-400 bg-contain bg-no-repeat bg-center"
-              style={{ backgroundImage: `url(${mapImage})` }}
-              onClick={handleMapClick}
-              ref={containerRef}
-            >
-              {currentPins.map(pin => {
-                const isSelected = selectedPinId === pin.id;
-                const isShortage = pin.allocatedStaff.length < pin.requiredCount;
+            {todaySchedule && (
+              <div className="mb-4 bg-indigo-50/50 p-3 rounded-lg border border-indigo-100 flex items-center gap-4 overflow-x-auto shadow-sm">
+                <div className="flex items-center gap-1 text-indigo-800 font-bold shrink-0 border-r border-indigo-200 pr-3 mr-1">
+                  <Clock size={16} /> タイムライン
+                </div>
                 
-                const bth = availableBooths.find(b => b.id === pin.boothId);
-                const displayName = bth ? bth.name : pin.customName || '未設定';
-
-                return (
-                  <div 
-                    key={pin.id} 
-                    className={`absolute flex flex-col items-center transform -translate-x-1/2 -translate-y-full transition-transform hover:scale-110 ${isSelected ? 'z-20 scale-110' : 'z-10'}`}
-                    style={{ left: `${pin.x}%`, top: `${pin.y}%` }}
-                    onClick={(e) => { e.stopPropagation(); setSelectedPinId(pin.id); }}
-                  >
-                    <div className={`px-2 py-1 rounded text-xs font-bold shadow-xl flex flex-col items-center mb-1 border-2 ${isShortage ? 'bg-white border-red-600 text-red-900' : 'bg-green-700 border-green-700 text-white'}`}>
-                      <span className="whitespace-nowrap font-black">{displayName}</span>
-                      <span className="text-sm border-t border-current mt-0.5 pt-0.5 w-full text-center">{pin.allocatedStaff.length}/{pin.requiredCount}</span>
-                      {isShortage && <span className="text-[10px] text-white bg-red-600 px-1.5 mt-1 rounded font-bold">不足 {pin.requiredCount - pin.allocatedStaff.length}名</span>}
-                    </div>
-                    <MapPin size={36} className={`drop-shadow-lg ${isSelected ? 'text-indigo-600 filter drop-shadow-[0_0_8px_rgba(79,70,229,0.8)]' : isShortage ? 'text-red-500' : 'text-green-600'}`} fill="currentColor" />
+                <div className="flex gap-6 items-center flex-1">
+                  <div className="flex flex-col items-center">
+                    <span className="text-[10px] font-bold text-gray-500">集合</span>
+                    <span className="font-black text-gray-900">{todaySchedule.gatherTime || '--:--'}</span>
                   </div>
-                );
-              })}
+                  <div className="w-4 h-[2px] bg-indigo-200 shrink-0"></div>
+                  <div className="flex flex-col items-center">
+                    <span className="text-[10px] font-bold text-gray-500">OPEN</span>
+                    <span className="font-black text-indigo-700">{todaySchedule.openTime || '--:--'}</span>
+                  </div>
+                  <div className="w-4 h-[2px] bg-indigo-200 shrink-0"></div>
+                  <div className="flex flex-col items-center">
+                    <span className="text-[10px] font-bold text-gray-500">最終受付</span>
+                    <span className="font-black text-orange-600">{todaySchedule.lastEntryTime || '--:--'}</span>
+                  </div>
+                  <div className="w-4 h-[2px] bg-indigo-200 shrink-0"></div>
+                  <div className="flex flex-col items-center">
+                    <span className="text-[10px] font-bold text-gray-500">飲食LO</span>
+                    <span className="font-black text-orange-600">{todaySchedule.lastOrderTime || '--:--'}</span>
+                  </div>
+                  <div className="w-4 h-[2px] bg-indigo-200 shrink-0"></div>
+                  <div className="flex flex-col items-center">
+                    <span className="text-[10px] font-bold text-gray-500">CLOSE</span>
+                    <span className="font-black text-red-600">{todaySchedule.closeTime || '--:--'}</span>
+                  </div>
+                </div>
+              </div>
+            )}
+            
+            <div className="flex justify-between items-center mb-3">
+              <p className="text-xs font-medium text-gray-600 bg-gray-50 p-2 rounded inline-block border border-gray-200">
+                ※画像をクリックしてピンを配置し、右側のパネルで人数と担当者を設定してください。
+              </p>
+              <div className="flex gap-2 bg-gray-100 p-1 rounded-lg border border-gray-200 shadow-inner">
+                 <button onClick={() => setZoom(z => Math.max(z - 0.2, 0.4))} className="p-1.5 bg-white rounded shadow-sm hover:bg-gray-50 text-gray-700" title="縮小"><ZoomOut size={18}/></button>
+                 <div className="px-2 py-1.5 text-xs font-bold text-gray-600 min-w-[3rem] text-center">{Math.round(zoom * 100)}%</div>
+                 <button onClick={() => setZoom(z => Math.min(z + 0.2, 3.0))} className="p-1.5 bg-white rounded shadow-sm hover:bg-gray-50 text-gray-700" title="拡大"><ZoomIn size={18}/></button>
+              </div>
+            </div>
+
+            {/* 図面表示エリア。スクロール可能にし、画像は最大1000pxで初期表示（画面に収まりやすくする） */}
+            <div className="overflow-auto bg-gray-100 rounded-lg shadow-inner border border-gray-300 h-[600px] relative">
+              <div style={{ transform: `scale(${zoom})`, transformOrigin: 'top left', display: 'inline-block', padding: '20px' }}>
+                <div 
+                  className="relative inline-block cursor-crosshair bg-white shadow-md border border-gray-200"
+                  onClick={handleMapClick}
+                >
+                  <img 
+                    src={mapImage} 
+                    alt="配置図" 
+                    className="block max-w-[1000px] w-auto h-auto" 
+                    draggable={false}
+                  />
+                  
+                  {currentPins.map(pin => {
+                    const isSelected = selectedPinId === pin.id;
+                    const isShortage = pin.allocatedStaff.length < pin.requiredCount;
+                    
+                    const bth = availableBooths.find(b => b.id === pin.boothId);
+                    const displayName = bth ? bth.name : pin.customName || '未設定';
+
+                    return (
+                      <div 
+                        key={pin.id} 
+                        className={`absolute flex flex-col items-center transform -translate-x-1/2 -translate-y-full transition-all hover:scale-110 ${isSelected ? 'z-20 scale-110' : 'z-10'}`}
+                        style={{ left: `${pin.x}%`, top: `${pin.y}%` }}
+                        onClick={(e) => { e.stopPropagation(); setSelectedPinId(pin.id); }}
+                      >
+                        <div className={`px-2 py-1 rounded text-xs font-bold shadow-xl flex flex-col items-center mb-1 border-2 whitespace-nowrap ${isShortage ? 'bg-white border-red-600 text-red-900' : 'bg-green-700 border-green-700 text-white'}`}>
+                          <span className="font-black">{displayName}</span>
+                          <span className="text-[10px] border-t border-current mt-0.5 pt-0.5 w-full text-center">{pin.allocatedStaff.length}/{pin.requiredCount}</span>
+                          {isShortage && <span className="text-[9px] text-white bg-red-600 px-1 mt-0.5 rounded font-bold">不足 {pin.requiredCount - pin.allocatedStaff.length}名</span>}
+                        </div>
+                        <MapPin size={32} className={`drop-shadow-lg ${isSelected ? 'text-indigo-600 filter drop-shadow-[0_0_8px_rgba(79,70,229,0.8)]' : isShortage ? 'text-red-500' : 'text-green-600'}`} fill="currentColor" />
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
             </div>
           </Card>
         </div>
@@ -283,7 +388,7 @@ export default function ShiftManager({ user, events }: any) {
               return (
                 <div className="space-y-4">
                   <Select 
-                    label="ブース・用途" 
+                    label="必要ポジション (ブース・用途)" 
                     value={pin.boothId || 'custom'}
                     onChange={(e:any) => {
                       if(e.target.value === 'custom') {
@@ -299,7 +404,7 @@ export default function ShiftManager({ user, events }: any) {
                   />
                   {!pin.boothId && (
                     <Input 
-                      label="名称 (控室・巡回など)" 
+                      label="ポジション名称 (控室・巡回など)" 
                       value={pin.customName || ''}
                       onChange={(e:any) => handleUpdatePin(pin.id, 'customName', e.target.value)}
                       placeholder="例: スタッフ控室"
@@ -348,7 +453,7 @@ export default function ShiftManager({ user, events }: any) {
                         <Select 
                           value={selectedStaffToAdd}
                           onChange={(e:any) => setSelectedStaffToAdd(e.target.value)}
-                          options={DUMMY_STAFF.filter(s => !pin.allocatedStaff.find(as => as.id === s.id)).map(s => ({ value: s.id, label: s.name }))}
+                          options={approvedStaff.filter((s: User) => !pin.allocatedStaff.find(as => as.id === s.id)).map((s: User) => ({ value: s.id, label: s.name }))}
                           className="mb-0 flex-1 text-sm py-1"
                         />
                         <Button variant="secondary" size="sm" className="px-3 py-2 text-sm font-bold border border-gray-400 bg-white" onClick={() => handleAddStaffToPin(pin.id)}>追加</Button>
@@ -401,6 +506,68 @@ export default function ShiftManager({ user, events }: any) {
           </Card>
         </div>
       </div>
+
+      {/* AIタイムスケジュール（休憩回し表）生成エリア */}
+      <Card className="mt-6 border-t-4 border-indigo-500 shadow-lg">
+        <div className="flex flex-col md:flex-row justify-between items-start md:items-center mb-6 gap-4">
+          <div>
+            <h3 className="font-bold text-gray-900 text-xl flex items-center gap-2">
+              <FileSpreadsheet size={24} className="text-indigo-600" />
+              タイムスケジュール表（休憩回し）
+            </h3>
+            <p className="text-sm text-gray-600 mt-1">
+              配置したスタッフとポジション、本日の営業時間を元に、AIが15分刻みのタイムスケジュールを自動作成します。
+            </p>
+          </div>
+          <Button 
+            className="flex items-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3 shadow-md whitespace-nowrap"
+            onClick={handleGenerateTimeTable}
+            disabled={isGeneratingTimeTable}
+          >
+            {isGeneratingTimeTable ? <RefreshCw className="animate-spin" size={20}/> : <Sparkles size={20}/>}
+            {isGeneratingTimeTable ? 'AIが生成中...' : 'AIでタイムスケジュールを作成'}
+          </Button>
+        </div>
+
+        {timeTable.length > 0 ? (
+          <div className="overflow-x-auto pb-4">
+            <table className="w-full text-left border-collapse min-w-[800px] text-sm">
+              <thead className="bg-gray-100">
+                <tr>
+                  <th className="p-3 border font-bold text-gray-700 min-w-[150px] sticky left-0 bg-gray-100 z-10 shadow-[2px_0_5px_rgba(0,0,0,0.05)]">ポジション / スタッフ</th>
+                  {timeTable[0].tasks.map((t, i) => (
+                    <th key={i} className="p-2 border font-mono text-xs text-center text-gray-600 min-w-[80px]">
+                      {t.time}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {timeTable.map((row, idx) => (
+                  <tr key={idx} className="hover:bg-indigo-50 transition-colors">
+                    <td className="p-3 border font-bold bg-white sticky left-0 z-10 shadow-[2px_0_5px_rgba(0,0,0,0.05)]">
+                      <div className="text-indigo-800">{row.position}</div>
+                      {row.staffName && <div className="text-xs text-gray-500 mt-1">{row.staffName}</div>}
+                    </td>
+                    {row.tasks.map((t, i) => (
+                      <td key={i} className={`p-2 border text-center text-xs font-medium ${t.isBreak ? 'bg-yellow-100 text-yellow-800' : 'bg-white text-gray-800'}`}>
+                        {t.isBreak ? '休憩' : t.task}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <div className="text-center p-10 bg-gray-50 rounded-lg border-2 border-dashed border-gray-300">
+            <Clock size={40} className="mx-auto text-gray-400 mb-3" />
+            <p className="font-bold text-gray-600">まだタイムスケジュールが作成されていません。</p>
+            <p className="text-sm text-gray-500 mt-1">図面にピンを置き、人を割り当てた後に作成ボタンを押してください。</p>
+          </div>
+        )}
+      </Card>
+
     </div>
   );
 }

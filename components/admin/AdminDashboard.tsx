@@ -2,20 +2,24 @@ import React, { useState } from 'react';
 import { Card, Button, Modal, Badge } from '../ui/common';
 import { Users, CalendarCheck, Clock, TrendingUp, Smartphone, Stethoscope, Megaphone, Shield, Play, Square, Bot, Sparkles, MessageCircle, AlertTriangle } from 'lucide-react';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell } from 'recharts';
-import { EventData } from '../../types';
-import { DUMMY_STAFF, DUMMY_ABSENCES } from '../../constants';
+import { EventData, User, Role } from '../../types';
+import { DUMMY_ABSENCES } from '../../constants';
 
+// リリース用初期データ（0円）
 const costDataAll = [
-  { name: '運営', cost: 300000, color: '#3b82f6' },
-  { name: '飲食', cost: 650000, color: '#ef4444' },
-  { name: '雑貨', cost: 300000, color: '#eab308' },
+  { name: '運営', cost: 0, color: '#3b82f6' },
+  { name: '飲食', cost: 0, color: '#ef4444' },
+  { name: '雑貨', cost: 0, color: '#eab308' },
 ];
 
-export default function AdminDashboard({ user, events }: any) {
+export default function AdminDashboard({ user, events, customUsers = [] }: any) {
   const [showMobileAttendance, setShowMobileAttendance] = useState(false);
   const [showRecruitModal, setShowRecruitModal] = useState(false);
-  const activeEvent = events[0];
+  const activeEvent = events && events.length > 0 ? events[0] : null;
   const adminType = user.adminType || 'ALL';
+
+  // 承認済みスタッフかつ Role が STAFF の人のみを有効なスタッフとする（管理者は除外）
+  const activeStaff = customUsers.filter((u: User) => u.isApproved && u.role === Role.STAFF);
 
   const costData = costDataAll.filter(d => {
     if (adminType === 'OPERATION') return d.name === '運営';
@@ -43,7 +47,6 @@ export default function AdminDashboard({ user, events }: any) {
     alert(`${staffName} の退勤打刻を行いました。`);
   };
 
-  // チャットログ（モック分析用）
   const chatLogs = activeEvent?.chatLogs || [];
   const questionCount = chatLogs.length;
 
@@ -77,9 +80,10 @@ export default function AdminDashboard({ user, events }: any) {
       </div>
       
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <StatCard icon={<Users />} title="本日の出勤予定" value={adminType === 'ALL' ? "45名" : "15名"} color="bg-blue-600" />
-        <StatCard icon={<Clock />} title="打刻漏れ" value="2件" color="bg-red-600" />
-        <StatCard icon={<CalendarCheck />} title="未確定シフト" value="3日分" color="bg-yellow-500" />
+        {/* 出勤予定などを activeStaff.length に連動させて動的に */}
+        <StatCard icon={<Users />} title="総登録スタッフ" value={`${activeStaff.length}名`} color="bg-blue-600" />
+        <StatCard icon={<Clock />} title="打刻漏れ" value="0件" color="bg-red-600" />
+        <StatCard icon={<CalendarCheck />} title="未確定シフト" value="0日分" color="bg-yellow-500" />
         <StatCard icon={<TrendingUp />} title="管轄の人件費(概算)" value={`¥${totalCost.toLocaleString()}`} color="bg-green-600" />
       </div>
 
@@ -87,18 +91,11 @@ export default function AdminDashboard({ user, events }: any) {
         <Card className="lg:col-span-2">
           <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-4 gap-2 border-b border-gray-200 pb-2">
             <h3 className="font-bold text-gray-800 text-lg">配置（大分類）別 予想人件費</h3>
-            <span className="text-sm font-bold text-indigo-800 bg-indigo-100 border border-indigo-200 px-3 py-1.5 rounded">イベント: {activeEvent?.name}</span>
+            {activeEvent && <span className="text-sm font-bold text-indigo-800 bg-indigo-100 border border-indigo-200 px-3 py-1.5 rounded">イベント: {activeEvent.name}</span>}
           </div>
           <div className="flex flex-col sm:flex-row items-center gap-6 py-4">
-            <div className="w-full sm:w-1/2 h-48 sm:h-64">
-              <ResponsiveContainer width="100%" height="100%">
-                <PieChart>
-                  <Pie data={costData} innerRadius="60%" outerRadius="80%" paddingAngle={5} dataKey="cost">
-                    {costData.map((entry, index) => <Cell key={`cell-${index}`} fill={entry.color} />)}
-                  </Pie>
-                  <Tooltip formatter={(value: number) => `¥${value.toLocaleString()}`} />
-                </PieChart>
-              </ResponsiveContainer>
+            <div className="w-full sm:w-1/2 h-48 sm:h-64 flex items-center justify-center text-gray-400 font-bold">
+              データがありません
             </div>
             <div className="w-full sm:w-1/2 flex flex-col justify-center space-y-3 px-2 sm:px-4">
               {costData.map(d => (
@@ -186,73 +183,123 @@ export default function AdminDashboard({ user, events }: any) {
         </div>
       </div>
 
+      {/* 募集中のシフト一覧を追加 */}
+      <Card className="mt-6">
+        <h3 className="font-bold text-gray-800 text-lg mb-4 border-b border-gray-200 pb-2 flex items-center gap-2">
+          <CalendarCheck size={20} className="text-indigo-600" />
+          募集中のシフト（イベント・事務所作業）一覧
+        </h3>
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse min-w-[600px]">
+            <thead>
+              <tr className="bg-gray-100 text-gray-600 text-sm border-b-2 border-gray-300">
+                <th className="p-3 border-b">種別</th>
+                <th className="p-3 border-b">タイトル / イベント名</th>
+                <th className="p-3 border-b">日程</th>
+                <th className="p-3 border-b">場所 / アクセス</th>
+              </tr>
+            </thead>
+            <tbody>
+              {events && events.length > 0 ? events.map((ev: EventData) => (
+                <tr key={ev.id} className="border-b hover:bg-gray-50 text-sm transition-colors">
+                  <td className="p-3">
+                    <Badge color={ev.eventType === 'OFFICE' ? 'gray' : 'blue'}>
+                      {ev.eventType === 'OFFICE' ? '事務所作業' : 'イベント'}
+                    </Badge>
+                  </td>
+                  <td className="p-3 font-bold text-gray-900">{ev.name}</td>
+                  <td className="p-3 font-mono text-gray-700">
+                    {ev.dates.length > 0 
+                      ? `${ev.dates[0]} ${ev.dates.length > 1 ? `〜 ${ev.dates[ev.dates.length - 1]}` : ''}` 
+                      : '未設定'}
+                  </td>
+                  <td className="p-3 text-gray-600 truncate max-w-[200px]" title={ev.accessInfo || ''}>
+                    {ev.accessInfo || '未設定'}
+                  </td>
+                </tr>
+              )) : (
+                <tr>
+                   <td colSpan={4} className="text-center p-6 text-gray-500 font-bold">現在募集中のシフトはありません。</td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </Card>
+
       <Modal isOpen={showMobileAttendance} onClose={() => setShowMobileAttendance(false)} title="朝礼用出欠表・打刻" fullScreen={true}>
         <div className="max-w-md mx-auto bg-gray-100 min-h-full pb-20 font-sans shadow-2xl border-x border-gray-300">
           <div className="bg-indigo-700 text-white p-6 rounded-b-2xl shadow-lg mb-6 text-center">
             <p className="text-sm font-bold opacity-90 mb-1">{new Date().toLocaleDateString('ja-JP')} 予定</p>
-            <h2 className="text-2xl font-black tracking-wide">{activeEvent?.name}</h2>
+            <h2 className="text-2xl font-black tracking-wide">{activeEvent?.name || 'イベント未設定'}</h2>
             <div className="flex justify-center gap-4 mt-5">
               <div className="bg-indigo-900/50 px-5 py-3 rounded-xl border border-indigo-400/30 shadow-inner">
                 <span className="block text-xs font-bold opacity-90 mb-1">予定</span>
-                <span className="font-black text-2xl">{adminType === 'ALL' ? "45" : "15"}名</span>
+                <span className="font-black text-2xl">{activeStaff.length}名</span>
               </div>
               <div className="bg-indigo-900/50 px-5 py-3 rounded-xl border border-indigo-400/30 shadow-inner">
                 <span className="block text-xs font-bold opacity-90 mb-1">出勤済</span>
-                <span className="font-black text-2xl">{adminType === 'ALL' ? "42" : "14"}名</span>
+                <span className="font-black text-2xl">0名</span>
               </div>
             </div>
           </div>
 
           <div className="space-y-3 px-4">
-            {DUMMY_STAFF.map((staff, idx) => {
-              const hasAbsence = staff.id === 's2';
-              const isClockedIn = staff.id === 's1'; 
-              
-              return (
-                <div key={staff.id} className={`bg-white p-4 rounded-xl shadow-sm border flex flex-col gap-3 relative overflow-hidden ${hasAbsence ? 'border-red-400 bg-red-50' : 'border-gray-200'}`}>
-                  <div className={`absolute left-0 top-0 bottom-0 w-2 ${hasAbsence ? 'bg-red-500' : isClockedIn ? 'bg-green-500' : 'bg-gray-300'}`}></div>
-                  <div className="flex justify-between items-center pl-3">
-                    <div className="flex items-center gap-3">
-                      <span className="font-bold text-lg text-gray-900">{staff.name}</span>
-                      {hasAbsence ? (
-                        <Badge color="red">遅延連絡あり</Badge>
-                      ) : isClockedIn ? (
-                        <Badge color="green">出勤済</Badge>
-                      ) : (
-                        <Badge color="gray">未出勤</Badge>
-                      )}
-                    </div>
-                    <span className="text-xs font-bold text-gray-700 font-mono bg-gray-100 px-2 py-1 rounded border border-gray-200">10:00 - 22:00</span>
-                  </div>
-                  
-                  {hasAbsence && (
-                    <div className="pl-3 text-xs font-bold text-red-800 bg-red-100 p-2 rounded border border-red-200 ml-3 w-fit">
-                      理由: 電車遅延のため (山手線)
-                    </div>
-                  )}
-
-                  <div className="flex items-center justify-between gap-2 mt-3 pt-3 border-t border-gray-200 pl-3">
-                    <div className="flex items-center gap-2 w-[55%]">
-                      <span className="text-[11px] font-bold text-gray-600 whitespace-nowrap bg-gray-100 px-1.5 py-0.5 rounded border border-gray-200">配置</span>
-                      <select className="text-xs border border-gray-300 bg-white rounded font-bold text-indigo-800 outline-none flex-1 focus:ring-2 focus:ring-indigo-500 cursor-pointer shadow-sm w-full truncate py-1.5 px-2">
-                        {availableBooths.map((b: any) => (
-                          <option key={b.id} value={b.id}>{b.name}</option>
-                        ))}
-                      </select>
+            {activeStaff.length === 0 ? (
+              <div className="text-center p-8 bg-white rounded-lg border border-dashed border-gray-300 text-gray-500">
+                出勤予定のスタッフがいません。
+              </div>
+            ) : (
+              activeStaff.map((staff: User, idx: number) => {
+                const hasAbsence = false;
+                const isClockedIn = false; 
+                
+                return (
+                  <div key={staff.id} className={`bg-white p-4 rounded-xl shadow-sm border flex flex-col gap-3 relative overflow-hidden ${hasAbsence ? 'border-red-400 bg-red-50' : 'border-gray-200'}`}>
+                    <div className={`absolute left-0 top-0 bottom-0 w-2 ${hasAbsence ? 'bg-red-500' : isClockedIn ? 'bg-green-500' : 'bg-gray-300'}`}></div>
+                    <div className="flex justify-between items-center pl-3">
+                      <div className="flex items-center gap-3">
+                        <span className="font-bold text-lg text-gray-900">{staff.name}</span>
+                        {hasAbsence ? (
+                          <Badge color="red">遅延連絡あり</Badge>
+                        ) : isClockedIn ? (
+                          <Badge color="green">出勤済</Badge>
+                        ) : (
+                          <Badge color="gray">未出勤</Badge>
+                        )}
+                      </div>
+                      <span className="text-xs font-bold text-gray-700 font-mono bg-gray-100 px-2 py-1 rounded border border-gray-200">未設定</span>
                     </div>
                     
-                    <div className="flex gap-2 w-[45%] justify-end">
-                      <Button size="sm" variant="outline" className={`py-1.5 px-2.5 text-xs font-bold flex items-center gap-1 shadow-sm border-2 ${isClockedIn ? 'bg-gray-100 border-gray-300 text-gray-500 opacity-60' : 'border-indigo-600 text-indigo-700 bg-white hover:bg-indigo-50'}`} disabled={isClockedIn} onClick={() => handleMobileClockIn(staff.name)}>
-                        <Play size={14} className={isClockedIn ? '' : 'fill-current'}/> 出勤
-                      </Button>
-                      <Button size="sm" variant="outline" className={`py-1.5 px-2.5 text-xs font-bold shadow-sm border-2 ${!isClockedIn ? 'bg-gray-100 border-gray-300 text-gray-500 opacity-60' : 'border-red-600 text-red-700 bg-white hover:bg-red-50'}`} disabled={!isClockedIn} onClick={() => handleMobileClockOut(staff.name)}>
-                        <Square size={14} className={!isClockedIn ? '' : 'fill-current'}/> 退勤
-                      </Button>
+                    {hasAbsence && (
+                      <div className="pl-3 text-xs font-bold text-red-800 bg-red-100 p-2 rounded border border-red-200 ml-3 w-fit">
+                        理由: 電車遅延のため (山手線)
+                      </div>
+                    )}
+
+                    <div className="flex items-center justify-between gap-2 mt-3 pt-3 border-t border-gray-200 pl-3">
+                      <div className="flex items-center gap-2 w-[55%]">
+                        <span className="text-[11px] font-bold text-gray-600 whitespace-nowrap bg-gray-100 px-1.5 py-0.5 rounded border border-gray-200">配置</span>
+                        <select className="text-xs border border-gray-300 bg-white rounded font-bold text-indigo-800 outline-none flex-1 focus:ring-2 focus:ring-indigo-500 cursor-pointer shadow-sm w-full truncate py-1.5 px-2">
+                          {availableBooths.map((b: any) => (
+                            <option key={b.id} value={b.id}>{b.name}</option>
+                          ))}
+                        </select>
+                      </div>
+                      
+                      <div className="flex gap-2 w-[45%] justify-end">
+                        <Button size="sm" variant="outline" className={`py-1.5 px-2.5 text-xs font-bold flex items-center gap-1 shadow-sm border-2 ${isClockedIn ? 'bg-gray-100 border-gray-300 text-gray-500 opacity-60' : 'border-indigo-600 text-indigo-700 bg-white hover:bg-indigo-50'}`} disabled={isClockedIn} onClick={() => handleMobileClockIn(staff.name)}>
+                          <Play size={14} className={isClockedIn ? '' : 'fill-current'}/> 出勤
+                        </Button>
+                        <Button size="sm" variant="outline" className={`py-1.5 px-2.5 text-xs font-bold shadow-sm border-2 ${!isClockedIn ? 'bg-gray-100 border-gray-300 text-gray-500 opacity-60' : 'border-red-600 text-red-700 bg-white hover:bg-red-50'}`} disabled={!isClockedIn} onClick={() => handleMobileClockOut(staff.name)}>
+                          <Square size={14} className={!isClockedIn ? '' : 'fill-current'}/> 退勤
+                        </Button>
+                      </div>
                     </div>
                   </div>
-                </div>
-              );
-            })}
+                );
+              })
+            )}
           </div>
         </div>
       </Modal>
